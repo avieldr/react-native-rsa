@@ -83,6 +83,36 @@ object ASN1Utils {
     }
 
     /**
+     * Decode a DER SEQUENCE made only of INTEGERs (e.g. a PKCS#1 RSAPrivateKey)
+     * into the list of its values, in order.
+     *
+     * @throws IllegalArgumentException if the bytes are not a SEQUENCE of INTEGERs
+     */
+    fun decodeAsn1IntegerSequence(bytes: ByteArray): List<BigInteger> {
+        var offset = 0
+        require(offset < bytes.size && bytes[offset] == 0x30.toByte()) { "Expected ASN.1 SEQUENCE" }
+        offset++
+        val (seqLen, seqLenBytes) = decodeAsn1Length(bytes, offset)
+        requireNotNull(seqLen) { "Invalid ASN.1 SEQUENCE length" }
+        offset += seqLenBytes
+        val end = offset + seqLen
+        require(end <= bytes.size) { "Invalid ASN.1 SEQUENCE length" }
+
+        val values = mutableListOf<BigInteger>()
+        while (offset < end) {
+            require(bytes[offset] == 0x02.toByte()) { "Expected ASN.1 INTEGER" }
+            offset++
+            val (intLen, intLenBytes) = decodeAsn1Length(bytes, offset)
+            requireNotNull(intLen) { "Invalid ASN.1 INTEGER length" }
+            offset += intLenBytes
+            require(intLen > 0 && offset + intLen <= end) { "Invalid ASN.1 INTEGER length" }
+            values.add(BigInteger(bytes.copyOfRange(offset, offset + intLen)))
+            offset += intLen
+        }
+        return values
+    }
+
+    /**
      * Encode an RSA private key as PKCS#1 DER.
      *
      * PKCS#1 RSAPrivateKey layout:

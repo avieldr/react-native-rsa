@@ -4,6 +4,7 @@ import java.security.KeyFactory
 import java.security.PublicKey
 import java.security.interfaces.RSAPrivateCrtKey
 import java.security.spec.PKCS8EncodedKeySpec
+import java.security.spec.RSAPrivateCrtKeySpec
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 
@@ -49,6 +50,10 @@ object KeyUtils {
      *     KeyFactory only accepts PKCS#8 (PKCS8EncodedKeySpec)
      *   - PKCS#8 ("BEGIN PRIVATE KEY"): used directly
      *
+     * On Android 12 and lower, Conscrypt's KeyFactory returns a non-CRT
+     * OpenSSLRSAPrivateKey for PKCS#8 input. In that case the key is rebuilt
+     * from its PKCS#1 components through RSAPrivateCrtKeySpec.
+     *
      * @return The private key as RSAPrivateCrtKey (gives access to CRT components)
      */
     fun loadPrivateKey(pem: String): RSAPrivateCrtKey {
@@ -63,8 +68,18 @@ object KeyUtils {
             derBytes
         }
 
-        val spec = PKCS8EncodedKeySpec(pkcs8Bytes)
-        return keyFactory.generatePrivate(spec) as RSAPrivateCrtKey
+        val key = keyFactory.generatePrivate(PKCS8EncodedKeySpec(pkcs8Bytes))
+        if (key is RSAPrivateCrtKey) {
+            return key
+        }
+
+        val values = ASN1Utils.decodeAsn1IntegerSequence(ASN1Utils.extractPkcs1FromPkcs8(pkcs8Bytes))
+        require(values.size >= 9) { "Unsupported RSA private key: CRT components missing" }
+        val crtSpec = RSAPrivateCrtKeySpec(
+            values[1], values[2], values[3], values[4],
+            values[5], values[6], values[7], values[8]
+        )
+        return keyFactory.generatePrivate(crtSpec) as RSAPrivateCrtKey
     }
 
     /**
